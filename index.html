@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ronaq POS — Shop, Stock & Sales</title>
+<meta name="description" content="Free POS for shops: products, stock, sales, purchases, customers, udhaar, expenses, profit and receipts.">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Segoe UI,Roboto,Arial,sans-serif;background:#f4f6fb;color:#17203a}
+header{background:linear-gradient(120deg,#0b1e4b,#123a8f);color:#fff;padding:14px 18px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+header h1{margin:0;font-size:22px}header .sub{opacity:.85;font-size:13px}
+nav{display:flex;gap:6px;flex-wrap:wrap;background:#fff;padding:10px 14px;position:sticky;top:0;z-index:5;box-shadow:0 2px 8px #0001}
+nav button{border:0;background:#e8edfb;padding:9px 13px;border-radius:20px;cursor:pointer;font-weight:600}
+nav button.on{background:#123a8f;color:#fff}
+main{max-width:1180px;margin:auto;padding:16px}
+.card{background:#fff;border-radius:14px;padding:16px;margin-bottom:14px;box-shadow:0 2px 10px #0001}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.stat{font-size:26px;font-weight:800}.lbl{color:#667;font-size:13px}
+input,select,textarea{width:100%;padding:10px;border:1px solid #ccd;border-radius:9px;margin:4px 0 10px;font-size:15px}
+label{font-size:13px;font-weight:700;color:#445}
+.btn{background:#123a8f;color:#fff;border:0;padding:11px 16px;border-radius:10px;cursor:pointer;font-weight:700}
+.btn.green{background:#0a8a4b}.btn.red{background:#c62828}.btn.grey{background:#667}.btn.orange{background:#e67e00}
+.btn.small{padding:6px 10px;font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:8px;border-bottom:1px solid #e5e8f2;text-align:left}
+.posgrid{display:grid;grid-template-columns:1fr 360px;gap:14px}@media(max-width:820px){.posgrid{grid-template-columns:1fr}}
+.prodgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.prod{border:2px solid #e0e6f5;border-radius:12px;padding:12px;cursor:pointer;background:#fbfcff}
+.prod:hover{border-color:#123a8f}.prod b{display:block}.low{color:#c62828;font-weight:700}
+.badge{background:#ffe9c9;color:#8a5200;padding:2px 8px;border-radius:12px;font-size:12px;font-weight:700}
+.modal{position:fixed;inset:0;background:#0008;display:none;align-items:center;justify-content:center;z-index:20;padding:14px}
+.modal .box{background:#fff;border-radius:14px;padding:18px;max-width:460px;width:100%;max-height:92vh;overflow:auto}
+#auth{max-width:420px;margin:40px auto}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{flex:1}
+.hidden{display:none}h2{margin:4px 0 12px}h3{margin:10px 0}
+@media print{body>*{display:none}#receiptPrint{display:block!important}}
+</style></head><body>
+<header><div><h1>🧾 Ronaq POS</h1><div class="sub">Products • Stock • Sales • Udhaar • Profit</div></div>
+<div class="row" style="min-width:280px"><select id="shopSel" onchange="setShop(this.value)" style="margin:0"></select>
+<button class="btn orange" onclick="logout()" style="flex:0">Logout</button></div></header>
+
+<div id="auth" class="card hidden">
+<h2 id="authTitle">Admin Setup</h2>
+<p class="lbl" id="authText">Create your admin account. You set your own password.</p>
+<label>Email</label><input id="authEmail" type="email" placeholder="admin@example.com">
+<label>Password</label><input id="authPass" type="password" placeholder="Your password">
+<button class="btn green" style="width:100%" onclick="authGo()" id="authBtn">Create Admin & Open</button>
+</div>
+
+<div id="app" class="hidden">
+<nav id="nav"></nav>
+<main id="main"></main>
+</div>
+
+<div class="modal" id="modal"><div class="box" id="modalBox"></div></div>
+<div id="receiptPrint" style="display:none"></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const money=n=>'Rs '+Number(n||0).toLocaleString('en-PK',{maximumFractionDigits:0});
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const today=()=>new Date().toISOString().slice(0,10);
+let DB;
+function seed(){return{admin:null,shopId:'s1',
+ shops:[{id:'s1',name:'My Shop',phone:'',address:'Mailsi, District Vehari'}],
+ products:[
+  {id:uid(),shopId:'s1',name:'Sugar 1kg',sku:'SUG1',cat:'Grocery',cost:140,price:160,stock:50,unit:'kg'},
+  {id:uid(),shopId:'s1',name:'Rice 1kg',sku:'RIC1',cat:'Grocery',cost:220,price:250,stock:40,unit:'kg'},
+  {id:uid(),shopId:'s1',name:'Cooking Oil 1L',sku:'OIL1',cat:'Grocery',cost:480,price:540,stock:25,unit:'L'},
+  {id:uid(),shopId:'s1',name:'Tea 250g',sku:'TEA1',cat:'Grocery',cost:380,price:430,stock:8,unit:'pack'}],
+ customers:[{id:uid(),shopId:'s1',name:'Walk-in Customer',phone:'',balance:0}],
+ sales:[],purchases:[],expenses:[],payments:[]};}
+function load(){try{DB=JSON.parse(localStorage.getItem('ronaqPOS'))||seed()}catch(e){DB=seed()}}
+function save(){localStorage.setItem('ronaqPOS',JSON.stringify(DB))}
+load();save();
+const shop=()=>DB.shops.find(s=>s.id===DB.shopId)||DB.shops[0];
+const my=a=>a.filter(x=>x.shopId===DB.shopId);
+async function hash(t){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+function showAuth(){$('app').classList.add('hidden');$('auth').classList.remove('hidden');
+ if(DB.admin){$('authTitle').textContent='Admin Login';$('authText').textContent='Login with your admin email and password.';$('authBtn').textContent='Login';$('authEmail').value=DB.admin.email;}}
+async function authGo(){const e=$('authEmail').value.trim().toLowerCase(),p=$('authPass').value;
+ if(!e||p.length<4)return alert('Enter email and password (4+ characters).');
+ const h=await hash(p);
+ if(!DB.admin){DB.admin={email:e,hash:h};save();}
+ else if(DB.admin.email!==e||DB.admin.hash!==h)return alert('Wrong email or password.');
+ sessionStorage.setItem('posLogin','1');openApp();}
+function logout(){sessionStorage.removeItem('posLogin');showAuth()}
+function openApp(){$('auth').classList.add('hidden');$('app').classList.remove('hidden');renderShops();go('dash')}
+function renderShops(){$('shopSel').innerHTML=DB.shops.map(s=>`<option value="${s.id}" ${s.id===DB.shopId?'selected':''}>🏪 ${s.name}</option>`).join('')}
+function setShop(id){DB.shopId=id;save();cart=[];go(view)}
+let view='dash',cart=[];
+const VIEWS=[['dash','📊 Dashboard'],['pos','🧾 New Sale'],['products','📦 Products & Stock'],['purchases','🚚 Purchases'],['customers','👥 Customers & Udhaar'],['expenses','💸 Expenses'],['reports','📈 Reports & Profit'],['shops','🏪 Shops'],['admin','⚙️ Admin']];
+function go(v){view=v;$('nav').innerHTML=VIEWS.map(([k,t])=>`<button class="${k===v?'on':''}" onclick="go('${k}')">${t}</button>`).join('');
+ ({dash:vDash,pos:vPos,products:vProducts,purchases:vPurchases,customers:vCustomers,expenses:vExpenses,reports:vReports,shops:vShops,admin:vAdmin})[v]();}
+function stats(){const sales=my(DB.sales),exp=my(DB.expenses);
+ const rev=sales.reduce((a,s)=>a+s.total,0),cogs=sales.reduce((a,s)=>a+s.items.reduce((x,i)=>x+i.cost*i.qty,0),0);
+ const ex=exp.reduce((a,e)=>a+e.amount,0),ud=my(DB.customers).reduce((a,c)=>a+(c.balance||0),0);
+ return{rev,cogs,ex,profit:rev-cogs-ex,ud,stockVal:my(DB.products).reduce((a,p)=>a+p.cost*p.stock,0),
+ today:sales.filter(s=>s.date===today()).reduce((a,s)=>a+s.total,0)};}
+function vDash(){const s=stats(),low=my(DB.products).filter(p=>p.stock<=5);
+ $('main').innerHTML=`<h2>${shop().name} — Dashboard</h2><div class="grid">
+ ${[['Today Sales',money(s.today)],['Total Sales',money(s.rev)],['Profit (after expenses)',money(s.profit)],['Expenses',money(s.ex)],['Udhaar Pending',money(s.ud)],['Stock Value',money(s.stockVal)],['Products',my(DB.products).length],['Customers',my(DB.customers).length]].map(([l,v])=>`<div class="card"><div class="lbl">${l}</div><div class="stat">${v}</div></div>`).join('')}
+ </div>${low.length?`<div class="card"><h3>⚠️ Low Stock</h3>${low.map(p=>`<div>${p.name} — <span class="low">${p.stock} ${p.unit} left</span></div>`).join('')}</div>`:''}
+ <div class="card"><button class="btn green" onclick="go('pos')">🧾 Start New Sale</button></div>`;}
+function vPos(){const ps=my(DB.products),cs=my(DB.customers);
+ $('main').innerHTML=`<h2>New Sale — ${shop().name}</h2><div class="posgrid">
+ <div class="card"><input placeholder="Search product..." oninput="document.querySelectorAll('.prod').forEach(e=>e.style.display=e.textContent.toLowerCase().includes(this.value.toLowerCase())?'':'none')">
+ <div class="prodgrid">${ps.map(p=>`<div class="prod" onclick="addCart('${p.id}')"><b>${p.name}</b>${money(p.price)}<br><span class="${p.stock<=5?'low':''}">Stock: ${p.stock} ${p.unit}</span></div>`).join('')||'No products. Add from Products page.'}</div></div>
+ <div class="card"><h3>Cart</h3><div id="cartBox"></div>
+ <label>Customer</label><select id="saleCust">${cs.map(c=>`<option value="${c.id}">${c.name}${c.balance?' (udhaar '+money(c.balance)+')':''}</option>`).join('')}</select>
+ <label>Discount (Rs)</label><input id="saleDisc" type="number" value="0" min="0" oninput="drawCart()">
+ <label>Paid Now (Rs)</label><input id="salePaid" type="number" value="0" min="0" oninput="drawCart()">
+ <div id="cartTotal"></div>
+ <button class="btn green" style="width:100%" onclick="completeSale()">✔ Complete Sale & Receipt</button></div></div>`;drawCart();}
+function addCart(id){const p=DB.products.find(x=>x.id===id);if(!p||p.stock<1)return alert('Out of stock.');
+ const c=cart.find(x=>x.id===id);if(c){if(c.qty>=p.stock)return alert('No more stock.');c.qty++}else cart.push({id,qty:1});drawCart();}
+function cartTotals(){let sub=0;cart.forEach(c=>{const p=DB.products.find(x=>x.id===c.id);sub+=p.price*c.qty});
+ const disc=Math.min(sub,Number($('saleDisc')?.value||0)),total=sub-disc,paid=Math.min(total,Number($('salePaid')?.value||0));
+ return{sub,disc,total,paid,udhaar:total-paid};}
+function drawCart(){if(!$('cartBox'))return;
+ $('cartBox').innerHTML=cart.map(c=>{const p=DB.products.find(x=>x.id===c.id);return`<div class="row" style="align-items:center;border-bottom:1px solid #eee;padding:6px 0">
+ <span style="flex:2"><b>${p.name}</b><br>${money(p.price)} × ${c.qty} = ${money(p.price*c.qty)}</span>
+ <button class="btn grey small" onclick="chgQty('${c.id}',-1)">−</button><button class="btn grey small" onclick="chgQty('${c.id}',1)">+</button>
+ <button class="btn red small" onclick="cart=cart.filter(x=>x.id!=='${c.id}');drawCart()">✕</button></div>`}).join('')||'<p class="lbl">Tap a product to add.</p>';
+ const t=cartTotals();$('cartTotal').innerHTML=`<p>Subtotal: <b>${money(t.sub)}</b><br>Discount: <b>${money(t.disc)}</b><br>
+ Total: <b style="font-size:20px">${money(t.total)}</b><br>Paid: <b>${money(t.paid)}</b> &nbsp; Udhaar: <b class="${t.udhaar?'low':''}">${money(t.udhaar)}</b></p>`;}
+function chgQty(id,d){const c=cart.find(x=>x.id===id),p=DB.products.find(x=>x.id===id);c.qty+=d;
+ if(c.qty<1)cart=cart.filter(x=>x.id!==id);if(c.qty>p.stock)c.qty=p.stock;drawCart();}
+function completeSale(){if(!cart.length)return alert('Cart is empty.');
+ const t=cartTotals(),cust=DB.customers.find(c=>c.id===$('saleCust').value);
+ const items=cart.map(c=>{const p=DB.products.find(x=>x.id===c.id);p.stock-=c.qty;
+  return{name:p.name,qty:c.qty,price:p.price,cost:p.cost}});
+ if(t.udhaar>0&&cust)cust.balance=(cust.balance||0)+t.udhaar;
+ const sale={id:uid(),shopId:DB.shopId,date:today(),items,total:t.total,discount:t.disc,paid:t.paid,
+  customerId:cust?.id||'',customerName:cust?.name||'Walk-in'};DB.sales.push(sale);save();cart=[];receipt(sale);go('pos');}
+function receipt(s){const html=`<div style="font-family:monospace;max-width:320px;margin:auto">
+ <h3 style="text-align:center;margin:4px">${shop().name}</h3>
+ <div style="text-align:center">${shop().address||''}<br>${shop().phone||''}<br>${s.date} • ${s.customerName}</div><hr>
+ ${s.items.map(i=>`<div style="display:flex;justify-content:space-between"><span>${i.name} ×${i.qty}</span><span>${money(i.price*i.qty)}</span></div>`).join('')}<hr>
+ <div style="display:flex;justify-content:space-between"><b>Total</b><b>${money(s.total)}</b></div>
+ <div style="display:flex;justify-content:space-between"><span>Paid</span><span>${money(s.paid)}</span></div>
+ <div style="display:flex;justify-content:space-between"><span>Udhaar</span><span>${money(s.total-s.paid)}</span></div>
+ <p style="text-align:center">Thank you! Please come again.</p></div>`;
+ $('receiptPrint').innerHTML=html;
+ showModal(`<h2>🧾 Receipt</h2>${html}<div class="row"><button class="btn green" onclick="window.print()">🖨 Print Receipt</button>
+ <button class="btn grey" onclick="closeModal()">Close</button></div>`);}
+function showModal(h){$('modalBox').innerHTML=h;$('modal').style.display='flex'}
+function closeModal(){$('modal').style.display='none'}
+$('modal').onclick=e=>{if(e.target.id==='modal')closeModal()};
+
+function vProducts(){const ps=my(DB.products);
+ $('main').innerHTML=`<h2>Products & Stock</h2><div class="card"><h3>Add / Edit Product</h3>
+ <input type="hidden" id="pId"><div class="row"><div><label>Name</label><input id="pName"></div>
+ <div><label>Category</label><input id="pCat" value="General"></div><div><label>Unit</label><input id="pUnit" value="pc"></div></div>
+ <div class="row"><div><label>Cost Price</label><input id="pCost" type="number"></div>
+ <div><label>Sale Price</label><input id="pPrice" type="number"></div><div><label>Stock</label><input id="pStock" type="number"></div></div>
+ <button class="btn green" onclick="saveProduct()">Save Product</button></div>
+ <div class="card"><table><tr><th>Product</th><th>Cost</th><th>Price</th><th>Stock</th><th></th></tr>
+ ${ps.map(p=>`<tr><td><b>${p.name}</b><br><span class="lbl">${p.cat}</span></td><td>${money(p.cost)}</td><td>${money(p.price)}</td>
+ <td class="${p.stock<=5?'low':''}">${p.stock} ${p.unit}</td>
+ <td><button class="btn small" onclick="editProduct('${p.id}')">Edit</button>
+ <button class="btn red small" onclick="if(confirm('Delete product?')){DB.products=DB.products.filter(x=>x.id!=='${p.id}');save();go('products')}">Delete</button></td></tr>`).join('')}
+ </table></div>`;}
+function editProduct(id){const p=DB.products.find(x=>x.id===id);$('pId').value=id;$('pName').value=p.name;$('pCat').value=p.cat;
+ $('pUnit').value=p.unit;$('pCost').value=p.cost;$('pPrice').value=p.price;$('pStock').value=p.stock;scrollTo(0,0);}
+function saveProduct(){const name=$('pName').value.trim();if(!name)return alert('Write product name.');
+ const d={name,cat:$('pCat').value||'General',unit:$('pUnit').value||'pc',cost:+$('pCost').value||0,
+  price:+$('pPrice').value||0,stock:+$('pStock').value||0};
+ if($('pId').value)Object.assign(DB.products.find(x=>x.id===$('pId').value),d);
+ else DB.products.push({id:uid(),shopId:DB.shopId,sku:'',...d});
+ save();go('products');}
+
+function vPurchases(){const ps=my(DB.products),list=my(DB.purchases).slice().reverse();
+ $('main').innerHTML=`<h2>Purchases (Stock In)</h2><div class="card"><h3>New Purchase</h3>
+ <label>Product</label><select id="puProd">${ps.map(p=>`<option value="${p.id}">${p.name} (stock ${p.stock})</option>`).join('')}</select>
+ <div class="row"><div><label>Quantity</label><input id="puQty" type="number" value="10"></div>
+ <div><label>Cost per unit (Rs)</label><input id="puCost" type="number"></div>
+ <div><label>Supplier</label><input id="puSup"></div></div>
+ <button class="btn green" onclick="savePurchase()">Add Stock</button></div>
+ <div class="card"><table><tr><th>Date</th><th>Product</th><th>Qty</th><th>Cost</th><th>Supplier</th></tr>
+ ${list.map(p=>`<tr><td>${p.date}</td><td>${p.name}</td><td>${p.qty}</td><td>${money(p.qty*p.cost)}</td><td>${p.supplier||''}</td></tr>`).join('')||'<tr><td>No purchases yet.</td></tr>'}
+ </table></div>`;}
+function savePurchase(){const p=DB.products.find(x=>x.id===$('puProd').value);if(!p)return alert('Add a product first.');
+ const qty=+$('puQty').value||0,cost=+$('puCost').value||p.cost;if(qty<1)return alert('Write quantity.');
+ p.stock+=qty;p.cost=cost;DB.purchases.push({id:uid(),shopId:DB.shopId,date:today(),name:p.name,qty,cost,supplier:$('puSup').value});
+ save();go('purchases');}
+
+function vCustomers(){const cs=my(DB.customers);
+ $('main').innerHTML=`<h2>Customers & Udhaar</h2><div class="card"><h3>Add Customer</h3>
+ <div class="row"><div><label>Name</label><input id="cName"></div><div><label>Phone / WhatsApp</label><input id="cPhone"></div></div>
+ <button class="btn green" onclick="const n=$('cName').value.trim();if(!n)return alert('Write name.');
+ DB.customers.push({id:uid(),shopId:DB.shopId,name:n,phone:$('cPhone').value,balance:0});save();go('customers')">Add Customer</button></div>
+ <div class="card"><table><tr><th>Customer</th><th>Phone</th><th>Udhaar</th><th></th></tr>
+ ${cs.map(c=>`<tr><td><b>${c.name}</b></td><td>${c.phone||''}</td><td class="${c.balance?'low':''}">${money(c.balance)}</td>
+ <td>${c.balance?`<button class="btn green small" onclick="payUdhaar('${c.id}')">Receive Payment</button>`:''}
+ <button class="btn red small" onclick="if(confirm('Delete customer?')){DB.customers=DB.customers.filter(x=>x.id!=='${c.id}');save();go('customers')}">Delete</button></td></tr>`).join('')}
+ </table></div>`;}
+function payUdhaar(id){const c=DB.customers.find(x=>x.id===id);
+ showModal(`<h2>Receive Udhaar</h2><p>${c.name} — pending <b>${money(c.balance)}</b></p>
+ <label>Amount received (Rs)</label><input id="payAmt" type="number" value="${c.balance}">
+ <div class="row"><button class="btn green" onclick="const a=Math.min(${c.balance},+$('payAmt').value||0);
+ DB.customers.find(x=>x.id==='${id}').balance-=${'a'};DB.payments.push({id:uid(),shopId:DB.shopId,customerId:'${id}',amount:a,date:today()});
+ save();closeModal();go('customers')">Save Payment</button><button class="btn grey" onclick="closeModal()">Cancel</button></div>`);}
+
+function vExpenses(){const list=my(DB.expenses).slice().reverse();
+ $('main').innerHTML=`<h2>Expenses</h2><div class="card"><h3>Add Expense</h3>
+ <div class="row"><div><label>Title (rent, bijli, transport...)</label><input id="eTitle"></div>
+ <div><label>Amount (Rs)</label><input id="eAmt" type="number"></div></div>
+ <button class="btn green" onclick="const t=$('eTitle').value.trim(),a=+$('eAmt').value||0;
+ if(!t||!a)return alert('Write title and amount.');DB.expenses.push({id:uid(),shopId:DB.shopId,date:today(),title:t,amount:a});save();go('expenses')">Add Expense</button></div>
+ <div class="card"><table><tr><th>Date</th><th>Title</th><th>Amount</th><th></th></tr>
+ ${list.map(e=>`<tr><td>${e.date}</td><td>${e.title}</td><td>${money(e.amount)}</td>
+ <td><button class="btn red small" onclick="DB.expenses=DB.expenses.filter(x=>x.id!=='${e.id}');save();go('expenses')">Delete</button></td></tr>`).join('')||'<tr><td>No expenses yet.</td></tr>'}
+ </table></div>`;}
+
+function vReports(){const s=stats(),sales=my(DB.sales).slice().reverse();
+ $('main').innerHTML=`<h2>Reports & Profit — ${shop().name}</h2><div class="grid">
+ ${[['Total Sales',money(s.rev)],['Cost of Goods',money(s.cogs)],['Gross Profit',money(s.rev-s.cogs)],['Expenses',money(s.ex)],['Net Profit',money(s.profit)],['Udhaar Pending',money(s.ud)]].map(([l,v])=>`<div class="card"><div class="lbl">${l}</div><div class="stat">${v}</div></div>`).join('')}
+ </div><div class="card"><h3>Sales History</h3><table><tr><th>Date</th><th>Customer</th><th>Items</th><th>Total</th><th>Paid</th><th></th></tr>
+ ${sales.map(x=>`<tr><td>${x.date}</td><td>${x.customerName}</td><td>${x.items.map(i=>i.name+' ×'+i.qty).join(', ')}</td>
+ <td>${money(x.total)}</td><td>${money(x.paid)}</td>
+ <td><button class="btn small" onclick='receipt(DB.sales.find(y=>y.id==="${x.id}"))'>Receipt</button>
+ <button class="btn red small" onclick="voidSale('${x.id}')">Void</button></td></tr>`).join('')||'<tr><td>No sales yet.</td></tr>'}
+ </table></div>`;}
+function voidSale(id){if(!confirm('Void this sale? Stock will come back.'))return;
+ const s=DB.sales.find(x=>x.id===id);s.items.forEach(i=>{const p=my(DB.products).find(x=>x.name===i.name);if(p)p.stock+=i.qty});
+ const c=DB.customers.find(x=>x.id===s.customerId);if(c)c.balance=Math.max(0,(c.balance||0)-(s.total-s.paid));
+ DB.sales=DB.sales.filter(x=>x.id!==id);save();go('reports');}
+
+function vShops(){$('main').innerHTML=`<h2>Shops (Multi-Shop)</h2><div class="card"><h3>Add Shop</h3>
+ <div class="row"><div><label>Shop Name</label><input id="shName"></div><div><label>Phone</label><input id="shPhone"></div>
+ <div><label>Address</label><input id="shAddr"></div></div>
+ <button class="btn green" onclick="const n=$('shName').value.trim();if(!n)return alert('Write shop name.');
+ const id=uid();DB.shops.push({id,name:n,phone:$('shPhone').value,address:$('shAddr').value});DB.shopId=id;save();renderShops();go('shops')">Add Shop</button></div>
+ ${DB.shops.map(s=>`<div class="card"><b>🏪 ${s.name}</b> ${s.id===DB.shopId?'<span class="badge">OPEN NOW</span>':''}
+ <div class="lbl">${s.address||''} ${s.phone||''}</div><div class="row" style="margin-top:8px">
+ <button class="btn small" onclick="setShop('${s.id}');go('dash')">Open This Shop</button>
+ <button class="btn orange small" onclick="editShop('${s.id}')">Edit</button>
+ ${DB.shops.length>1?`<button class="btn red small" onclick="if(confirm('Delete this shop and its data?'))delShop('${s.id}')">Delete</button>`:''}
+ </div></div>`).join('')}`;}
+function editShop(id){const s=DB.shops.find(x=>x.id===id);
+ showModal(`<h2>Edit Shop</h2><label>Name</label><input id="esName" value="${s.name}">
+ <label>Phone</label><input id="esPhone" value="${s.phone||''}"><label>Address</label><input id="esAddr" value="${s.address||''}">
+ <div class="row"><button class="btn green" onclick="const s=DB.shops.find(x=>x.id==='${id}');
+ s.name=$('esName').value;s.phone=$('esPhone').value;s.address=$('esAddr').value;save();renderShops();closeModal();go('shops')">Save</button>
+ <button class="btn grey" onclick="closeModal()">Cancel</button></div>`);}
+function delShop(id){DB.shops=DB.shops.filter(s=>s.id!==id);
+ ['products','customers','sales','purchases','expenses','payments'].forEach(k=>DB[k]=DB[k].filter(x=>x.shopId!==id));
+ if(DB.shopId===id)DB.shopId=DB.shops[0].id;save();renderShops();go('shops');}
+
+function vAdmin(){$('main').innerHTML=`<h2>⚙️ Admin — Full Control</h2>
+ <div class="card"><h3>Admin Account</h3><p class="lbl">Email: ${DB.admin.email}</p>
+ <label>New Password</label><input id="newPass" type="password">
+ <button class="btn" onclick="changePass()">Change Password</button></div>
+ <div class="card"><h3>Backup</h3><p class="lbl">Download all data, or restore from a backup file.</p>
+ <div class="row"><button class="btn green" onclick="backup()">⬇ Download Backup</button>
+ <label class="btn grey" style="text-align:center">⬆ Restore Backup<input type="file" accept=".json" class="hidden" onchange="restore(this)"></label></div></div>
+ <div class="card"><h3>Danger Zone</h3>
+ <button class="btn orange" onclick="if(confirm('Delete sample/demo data of this shop?')){['products','customers','sales','purchases','expenses','payments'].forEach(k=>DB[k]=DB[k].filter(x=>x.shopId!==DB.shopId));DB.customers.push({id:uid(),shopId:DB.shopId,name:'Walk-in Customer',phone:'',balance:0});save();go('dash')}">Clear This Shop Data</button>
+ <button class="btn red" onclick="if(confirm('Reset EVERYTHING? Admin account also removed.')){localStorage.removeItem('ronaqPOS');location.reload()}">Reset Everything</button>
+ <p class="lbl">Data is saved in this browser on this device. Take a backup regularly.</p></div>`;}
+async function changePass(){const p=$('newPass').value;if(p.length<4)return alert('Password 4+ characters.');
+ DB.admin.hash=await hash(p);save();alert('Password changed.');}
+function backup(){const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(DB,null,2)],{type:'application/json'}));
+ a.download='ronaq-pos-backup.json';a.click();}
+function restore(inp){const f=inp.files[0];if(!f)return;f.text().then(t=>{try{DB=JSON.parse(t);save();renderShops();go('dash');alert('Backup restored.')}catch(e){alert('Wrong file.')}});}
+
+if(sessionStorage.getItem('posLogin')&&DB.admin)openApp();else showAuth();
+</script>
+</body></html>
