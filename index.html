@@ -151,15 +151,28 @@ function vProducts(){const ps=my(DB.products);
  <div><label>Category</label><input id="pCat" value="General"></div><div><label>Unit</label><input id="pUnit" value="pc"></div></div>
  <div class="row"><div><label>Cost Price</label><input id="pCost" type="number"></div>
  <div><label>Sale Price</label><input id="pPrice" type="number"></div><div><label>Stock</label><input id="pStock" type="number"></div></div>
+ <div class="row" style="margin-bottom:10px"><span class="lbl" style="flex:0">Quick Stock:</span>
+ ${[1,2,5].map(n=>`<button class="btn orange small" onclick="document.getElementById('pStock').value=${n}">${n}</button>`).join('')}
+ <input id="pStockCustom" type="number" placeholder="Custom number" style="margin:0">
+ <button class="btn small" onclick="const v=document.getElementById('pStockCustom').value;if(v==='')return alert('Write custom number.');document.getElementById('pStock').value=v">Set Custom</button></div>
  <button class="btn green" onclick="saveProduct()">Save Product</button></div>
  <div class="card"><table><tr><th>Product</th><th>Cost</th><th>Price</th><th>Stock</th><th></th></tr>
  ${ps.map(p=>`<tr><td><b>${p.name}</b><br><span class="lbl">${p.cat}</span></td><td>${money(p.cost)}</td><td>${money(p.price)}</td>
- <td class="${p.stock<=5?'low':''}">${p.stock} ${p.unit}</td>
+ <td class="${p.stock<=5?'low':''}">${p.stock} ${p.unit}<br>
+ ${[1,2,5].map(n=>`<button class="btn orange small" title="Set stock ${n}" onclick="setStock('${p.id}',${n})">${n}</button>`).join(' ')}
+ <button class="btn small" onclick="customStock('${p.id}')">Custom</button></td>
  <td><button class="btn small" onclick="editProduct('${p.id}')">Edit</button>
  <button class="btn red small" onclick="if(confirm('Delete product?')){DB.products=DB.products.filter(x=>x.id!=='${p.id}');save();go('products')}">Delete</button></td></tr>`).join('')}
  </table></div>`;}
 function editProduct(id){const p=DB.products.find(x=>x.id===id);$('pId').value=id;$('pName').value=p.name;$('pCat').value=p.cat;
  $('pUnit').value=p.unit;$('pCost').value=p.cost;$('pPrice').value=p.price;$('pStock').value=p.stock;scrollTo(0,0);}
+function setStock(id,n){DB.products.find(x=>x.id===id).stock=n;save();go('products');}
+function customStock(id){const p=DB.products.find(x=>x.id===id);
+ showModal(`<h2>Set Stock — ${p.name}</h2><p class="lbl">Now: ${p.stock} ${p.unit}</p>
+ <div class="row">${[1,2,5].map(n=>`<button class="btn orange" onclick="closeModal();setStock('${id}',${n})">${n}</button>`).join('')}</div>
+ <label>Custom number</label><input id="csNum" type="number" min="0" placeholder="Write any number">
+ <div class="row"><button class="btn green" onclick="const v=document.getElementById('csNum').value;if(v==='')return alert('Write custom number.');closeModal();setStock('${id}',+v)">Set Custom Stock</button>
+ <button class="btn grey" onclick="closeModal()">Cancel</button></div>`);}
 function saveProduct(){const name=$('pName').value.trim();if(!name)return alert('Write product name.');
  const d={name,cat:$('pCat').value||'General',unit:$('pUnit').value||'pc',cost:+$('pCost').value||0,
   price:+$('pPrice').value||0,stock:+$('pStock').value||0};
